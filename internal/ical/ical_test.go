@@ -150,6 +150,74 @@ func TestParseDropsTheEventsOutsideTheWindow(t *testing.T) {
 // client exports: a Windows zone name as the TZID parameter. It has to leave the
 // parser as an IANA name, because that value is what a Google or Graph write is
 // given, and both refuse a name they do not know.
+// TestParseKeepsAMasterWhoseRuleReachesTheWindow pins the series window rule: a
+// weekly series begun months ago is a single event resource whose DTSTART is before
+// the window, and dropping it would hide every occurrence the job has to copy.
+func TestParseKeepsAMasterWhoseRuleReachesTheWindow(t *testing.T) {
+	feed := `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:long@example.com
+SUMMARY:Weekly standup
+DTSTART:20260105T104500Z
+RRULE:FREQ=WEEKLY;BYDAY=MO,TU,TH,FR;UNTIL=20270514T104500Z
+END:VEVENT
+BEGIN:VEVENT
+UID:ended@example.com
+SUMMARY:Old series
+DTSTART:20250106T090000Z
+RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20250630T090000Z
+END:VEVENT
+BEGIN:VEVENT
+UID:single@example.com
+SUMMARY:Old one-off
+DTSTART:20250107T090000Z
+DTEND:20250107T100000Z
+END:VEVENT
+END:VCALENDAR
+`
+	events, err := Parse([]byte(feed), Options{
+		WindowStart: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		WindowEnd:   time.Date(2027, 12, 1, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if len(events) != 1 || events[0].UID != "long@example.com" {
+		t.Fatalf("got %+v, want the series that still recurs", events)
+	}
+	if events[0].Kind != EventKindMaster {
+		t.Fatalf("kind = %q, want the master of the series", events[0].Kind)
+	}
+}
+
+// TestParseKeepsAMasterWhoseRuleItCannotRead keeps the migration honest: a rule the
+// engine cannot resolve is listed, so the run reports what it cannot copy instead of
+// the feed silently losing the series.
+func TestParseKeepsAMasterWhoseRuleItCannotRead(t *testing.T) {
+	feed := `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:odd@example.com
+SUMMARY:Series with an RDATE
+DTSTART:20260105T104500Z
+RRULE:FREQ=WEEKLY;BYDAY=MO
+RDATE:20260112T104500Z
+END:VEVENT
+END:VCALENDAR
+`
+	events, err := Parse([]byte(feed), Options{
+		WindowStart: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		WindowEnd:   time.Date(2027, 12, 1, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if len(events) != 1 || events[0].UID != "odd@example.com" {
+		t.Fatalf("got %+v, want the series with the unreadable rule", events)
+	}
+}
+
 func TestParseReportsAZoneNameTheDestinationCanWrite(t *testing.T) {
 	if _, err := time.LoadLocation("Europe/Berlin"); err != nil {
 		t.Skipf("the runtime has no zone database: %v", err)

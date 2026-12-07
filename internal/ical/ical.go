@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ivancarlosti/sync/internal/providers"
+	"github.com/ivancarlosti/sync/internal/recurrence"
 )
 
 const (
@@ -224,12 +225,32 @@ func buildEvent(props map[string][]property, opts Options) (Event, bool) {
 		}
 	}
 	if !opts.WindowStart.IsZero() && start.Before(opts.WindowStart) {
-		return Event{}, false
+		// A master that started before the window may still have occurrences inside
+		// it: a weekly series begun months ago is one event resource whose DTSTART
+		// is long past. It is dropped only when its rule cannot reach the window any
+		// more, so a long-running series stays visible to the engine.
+		if kind != EventKindMaster || !reachesWindow(recurrenceLines(props), opts.WindowStart) {
+			return Event{}, false
+		}
 	}
 	if !opts.WindowEnd.IsZero() && !start.Before(opts.WindowEnd) {
 		return Event{}, false
 	}
 	return event, true
+}
+
+// reachesWindow reports whether the rule of a series may still produce an occurrence
+// at or after the start of the window. A rule without UNTIL runs forever, and a COUNT
+// series cannot be resolved without expanding it, so both are kept: hiding a live
+// series is worse than listing one that has ended. A rule the parser refuses is kept
+// too — the engine reports what it cannot copy instead of the feed silently dropping
+// it.
+func reachesWindow(lines []string, windowStart time.Time) bool {
+	rule, _, err := recurrence.Parse(lines)
+	if err != nil || rule == nil {
+		return true
+	}
+	return rule.Until.IsZero() || !rule.Until.Before(windowStart)
 }
 
 // unfold splits a feed into logical lines: a CRLF (or LF) followed by a space or

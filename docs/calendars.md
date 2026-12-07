@@ -86,7 +86,13 @@ cannot silently re-point it at another calendar.
    `past_days` is clamped to `0–730` (default `30`, and `0` means the default),
    `future_days` to `1–1825` (default `365`). A feed is filtered to the same
    window while it is parsed, so the preview the editor shows and the first run
-   count the same events.
+   count the same events. A **recurring master** is the exception: it is one event
+   resource whose `DTSTART` is the beginning of the series, so it is kept while its
+   rule can still produce an occurrence inside the window (`UNTIL` past the window
+   start, or no `UNTIL`/`COUNT` at all) — a weekly series begun a year ago is still
+   listed, copied and updated. A series whose `UNTIL` ended before the window is
+   dropped like any other event, and a rule the recurrence parser refuses is kept so
+   the run reports what it cannot copy.
 2. **Resolve both sides.** The destination is resolved through the token
    manager (a revoked token ends the run as `412 reconnect`); an empty calendar
    selection falls back to the account's primary calendar. An `ics` source is
@@ -153,9 +159,10 @@ stored in `calendar_run_items.action`.
 | a side stops listing an event whose recorded start is outside the window | `unchanged` | `the destination copy starts outside the listing window` |
 | gone from both sides | `forget_link` | `the event is gone from both sides` |
 | recurring series master | `create_destination` / `update_destination` | `the event is not in the destination calendar yet` / `the source changed since the last run` |
+| a series master a side lists while the other side does not | `create_destination`, `delete_destination` or `unchanged` | `the destination copy was deleted; recreating it` / `the source copy was deleted; the policy removes the destination too` — the window is judged by the series reaching it, not by the first occurrence |
 | series master whose rule cannot be read or represented | `skip` | `the source published no readable rule for the series`, or the conversion refusal (`BYSETPOS has no Graph pattern`, …) |
 | occurrence of a series the source moved, edited or cancelled | `create_destination`, `update_destination` or `cancel_destination` | `the occurrence belongs to a copied series` |
-| an occurrence the source stops listing (the override went away) | `update_destination` (restored at the rule instant), `delete_destination` (nothing to restore) or `unchanged` | `the source no longer lists the occurrence; it is restored at the time the series gives it` / `… the policy removes the destination copy` |
+| an occurrence the source stops listing (the override went away) | `update_destination` (restored at the rule instant), `delete_destination` (nothing to restore, or the rule no longer produces it) or `unchanged` | `the source no longer lists the occurrence; it is restored at the time the series gives it` / `… the series no longer produces the occurrence; the policy removes the destination copy` |
 | a series master the source cancelled | `skip` | `the source cancelled the series` |
 | cancelled event that is not an occurrence of a series | `skip` | `the source marks the event as cancelled` |
 
@@ -226,6 +233,13 @@ source stopped publishing is the only thing that made the occurrence different.
 
 * a copy already at the rule instant that matches what the job wrote is left alone,
   so a run over a restored occurrence writes nothing;
+* before restoring, the rule of the master is consulted: an `EXDATE` that names the
+  day, a shorter `UNTIL`, a `BYDAY` that no longer holds the weekday or a `COUNT` the
+  occurrence is past mean the series **provably** stopped producing it, so the copy
+  is pruned (`delete_destination`, *the series no longer produces the occurrence*)
+  instead of being resurrected. `internal/recurrence.OccursAt` answers only `DAILY`
+  and `WEEKLY` rules without ordinals; everything else is unproven and keeps the
+  restore, because a guess must never delete an event;
 * when the series is gone from a side, or the destination no longer holds the
   occurrence (a provider keeps a cancellation as an exception the listing drops),
   nothing can be restored: `delete_missing` / `mirror_destination` remove the copy,
@@ -470,11 +484,19 @@ Payload fields, validation and error codes: [api.md](api.md) §7.
   provider replaced the event with a new id is not recognised: a one-way job
   reports it as destination-only and leaves it alone, unless `mirror_destination`
   is on, which prunes it like any other event the source does not list.
+* **A master is judged by its series, not its first occurrence.** The window rule
+  keeps a recurring master whose rule still reaches the window, and the pairing treats
+  a listed master as proof that the series is inside it — so a series begun long ago
+  keeps being copied, updated and restored. A **Microsoft** source is the exception:
+  a calendar view never lists a master (it is read only when an exception names it),
+  so an unlisted master there still reads as window drift instead of a deletion.
 * **An occurrence is restored, not re-created.** When the source stops publishing an
   override, the copy goes back to the rule instant with the *master's* content, so a
   title or a note somebody put on that one occurrence is lost (the source no longer
   publishes it). A provider cannot un-cancel an occurrence either, so a copy that
-  already disappeared can only be deleted, never brought back.
+  already disappeared can only be deleted, never brought back. The rule check that
+  decides between the two only proves `DAILY`/`WEEKLY`, so a `MONTHLY`, `YEARLY` or
+  ordinal-`BYDAY` series still restores rather than prunes.
 * **Recurring series are copied, with limits.** The master, its rule and the
   occurrences the source moved or cancelled travel; the occurrences a rule already
   produces are not expanded into single events. A rule Microsoft cannot represent

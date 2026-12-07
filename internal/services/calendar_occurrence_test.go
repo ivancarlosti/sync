@@ -29,6 +29,15 @@ type occurrenceCase struct {
 	recordedDest string
 }
 
+// defaultRuleInstant answers the Monday the fixtures schedule their series on. The
+// rule of the fixture repeats Monday, so an instant on another weekday would read as
+// one the series no longer produces.
+func defaultRuleInstant() time.Time {
+	moment := time.Now().UTC().Add(48 * time.Hour)
+	offset := (8 - int(moment.Weekday())) % 7
+	return moment.AddDate(0, 0, offset).Truncate(time.Second)
+}
+
 // newOccurrenceEngine builds the pairing: one weekly master, one occurrence the
 // source moved and then stopped listing, and the destination copy of it, recorded
 // under the compound key of the rule instant.
@@ -36,7 +45,7 @@ func newOccurrenceEngine(t *testing.T, job *models.CalendarJob, c occurrenceCase
 	t.Helper()
 	rule := c.rule
 	if rule.IsZero() {
-		rule = time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second)
+		rule = defaultRuleInstant()
 	}
 	moved := c.copyStart
 	if moved.IsZero() {
@@ -153,7 +162,7 @@ func TestASourceStoppedOccurrenceIsRestoredAtItsRuleInstant(t *testing.T) {
 // TestARestoredOccurrenceIsNotRewritten keeps a run over a restored copy quiet: it
 // already sits at the rule instant and matches what the job wrote.
 func TestARestoredOccurrenceIsNotRewritten(t *testing.T) {
-	rule := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second)
+	rule := defaultRuleInstant()
 	job := &models.CalendarJob{ID: 10, DeleteMissing: true}
 	engine, writer, _, _, _ := newOccurrenceEngine(t, job, occurrenceCase{
 		sourceMaster: true, destinationMaster: true, destinationCopy: true,
@@ -276,6 +285,73 @@ func TestAStoppedOccurrenceOutsideTheWindowIsLeftAlone(t *testing.T) {
 
 	if len(writer.created) != 0 || len(writer.updated) != 0 || len(writer.deleted) != 0 {
 		t.Fatal("an occurrence outside the window was written")
+	}
+}
+
+// TestASourceCancelledOccurrenceIsPrunedInsteadOfRestored is the guard against the
+// restore resurrecting an occurrence the series itself excludes: an EXDATE names its
+// day, so the copy belongs to the pruning rules.
+func TestASourceCancelledOccurrenceIsPrunedInsteadOfRestored(t *testing.T) {
+	job := &models.CalendarJob{ID: 20, DeleteMissing: true}
+	engine, writer, _, rule, copiedID := newOccurrenceEngine(t, job, occurrenceCase{
+		sourceMaster: true, destinationMaster: true, destinationCopy: true,
+		masterLink: true, occurrenceLink: true,
+	})
+	master := engine.source.events["series@example.com"]
+	master.Recurrence = []string{
+		"RRULE:FREQ=WEEKLY;BYDAY=MO",
+		"EXDATE:" + rule.UTC().Format("20060102T150405Z"),
+	}
+	engine.source.events["series@example.com"] = master
+
+	runOccurrence(t, engine)
+
+	if len(writer.created) != 0 {
+		t.Fatal("an occurrence the series excludes was restored")
+	}
+	if !slices.Contains(writer.deleted, copiedID) {
+		t.Fatalf("deleted = %v, want it to hold %q", writer.deleted, copiedID)
+	}
+}
+
+// TestAnOccurrenceOfAWeekdayTheRuleDroppedIsPruned is the other proven case: the rule
+// no longer repeats that weekday, so the occurrence is gone with it.
+func TestAnOccurrenceOfAWeekdayTheRuleDroppedIsPruned(t *testing.T) {
+	job := &models.CalendarJob{ID: 21, DeleteMissing: true}
+	engine, writer, _, _, copiedID := newOccurrenceEngine(t, job, occurrenceCase{
+		sourceMaster: true, destinationMaster: true, destinationCopy: true,
+		masterLink: true, occurrenceLink: true,
+	})
+	master := engine.source.events["series@example.com"]
+	master.Recurrence = []string{"RRULE:FREQ=WEEKLY;BYDAY=TU"}
+	engine.source.events["series@example.com"] = master
+
+	runOccurrence(t, engine)
+
+	if !slices.Contains(writer.deleted, copiedID) {
+		t.Fatalf("deleted = %v, want it to hold %q", writer.deleted, copiedID)
+	}
+}
+
+// TestAnUnprovableRuleStillRestores keeps the matcher conservative: a rule it cannot
+// resolve must not turn a restore into a deletion.
+func TestAnUnprovableRuleStillRestores(t *testing.T) {
+	job := &models.CalendarJob{ID: 22, DeleteMissing: true}
+	engine, writer, _, rule, _ := newOccurrenceEngine(t, job, occurrenceCase{
+		sourceMaster: true, destinationMaster: true, destinationCopy: true,
+		masterLink: true, occurrenceLink: true,
+	})
+	master := engine.source.events["series@example.com"]
+	master.Recurrence = []string{"RRULE:FREQ=MONTHLY;BYMONTHDAY=7"}
+	engine.source.events["series@example.com"] = master
+
+	runOccurrence(t, engine)
+
+	if len(writer.created) != 1 || !writer.created[0].Start.Equal(rule) {
+		t.Fatalf("writes = %+v, want the occurrence restored", writer.created)
+	}
+	if len(writer.deleted) != 0 {
+		t.Fatalf("deleted = %v, want nothing", writer.deleted)
 	}
 }
 

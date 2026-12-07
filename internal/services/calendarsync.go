@@ -13,6 +13,7 @@ import (
 	"github.com/ivancarlosti/sync/internal/ical"
 	"github.com/ivancarlosti/sync/internal/models"
 	"github.com/ivancarlosti/sync/internal/providers"
+	"github.com/ivancarlosti/sync/internal/recurrence"
 )
 
 // Defaults of the calendar engine. The two window sizes bound what one run lists
@@ -1073,6 +1074,14 @@ func (e *calendarEngine) one(ctx context.Context, uid string) {
 		in.Destination = &event
 		in.DestFingerprint = providers.EventFingerprint(event)
 	}
+	// A series master is listed when the series reaches the window, not when its
+	// first occurrence does: the recorded start is the beginning of the series and
+	// may be long past. When a side lists the master the series is inside the
+	// window, so the other side being absent is a deletion and not window drift.
+	if e.masterWindowProof() && (isSeriesMaster(in.Source) || isSeriesMaster(in.Destination)) {
+		in.SourceInWindow = true
+		in.DestInWindow = true
+	}
 
 	// The occurrences of a series are written after the masters: the destination
 	// has to hold the series before one of its occurrences can be moved or
@@ -1254,6 +1263,20 @@ func (e *calendarEngine) pruneException(ctx context.Context, uid string, in plan
 	masterID := e.destinationSeriesID(masterUID)
 	master, hasMaster := e.source.events[masterUID]
 	if masterID != "" && !rule.IsZero() && hasMaster && !master.Cancelled {
+		// The series is still there but provably no longer produces this instant (an
+		// EXDATE that names its day, a shorter rule, a weekday the rule no longer
+		// repeats): restoring it would resurrect an occurrence the source gave up.
+		// The master copy already carries the new rule, so the leftover occurrence is
+		// what goes.
+		if staleOccurrence(master, rule) {
+			decision := planDecision{Action: actionDeleteDest, Evidence: "the series no longer produces the occurrence; the policy removes the destination copy"}
+			if e.dryRun {
+				e.simulate(uid, in, decision)
+				return
+			}
+			e.remove(ctx, uid, in, e.target, in.Destination.ID, decision)
+			return
+		}
 		// The series is still there on both sides: put the occurrence back where the
 		// rule wants it. A copy that already sits there (and matches what this job
 		// wrote) is left alone, which is what keeps a run from rewriting it.
@@ -1275,6 +1298,18 @@ func (e *calendarEngine) pruneException(ctx context.Context, uid string, in plan
 		return
 	}
 	e.remove(ctx, uid, in, e.target, in.Destination.ID, decision)
+}
+
+// staleOccurrence reports whether the series provably stopped producing the instant
+// an occurrence was recorded at. A rule the recurrence package cannot resolve answers
+// false, so the copy is restored rather than deleted on a guess.
+func staleOccurrence(master providers.CalendarEvent, instant time.Time) bool {
+	rule, exdates, err := recurrence.Parse(master.Recurrence)
+	if err != nil {
+		return false
+	}
+	produced, proven := recurrence.OccursAt(rule, exdates, master.Start, instant)
+	return proven && !produced
 }
 
 // occurrenceRuleStart answers the instant the rule of a series gave an occurrence,
@@ -1469,6 +1504,20 @@ func (e *calendarEngine) policy() models.ConflictPolicy {
 // instead, so it never reaches the pruning rule.
 func (e *calendarEngine) mirrorDestination() bool {
 	return e.job.MirrorDestination && !e.direction().Backward()
+}
+
+// masterWindowProof reports whether the source listing carries the masters of the
+// series it holds. A Microsoft calendar view never does — a master is read only when
+// one of its occurrences is an exception — so trusting "not listed" there would read
+// a live series as deleted, and a mirror job would prune it.
+func (e *calendarEngine) masterWindowProof() bool {
+	return e.source != nil && e.source.kind != models.CalendarSourceMicrosoft
+}
+
+// isSeriesMaster reports whether a listed event is the master of a series, which is
+// what makes the window test both sides of the pairing.
+func isSeriesMaster(event *providers.CalendarEvent) bool {
+	return event != nil && event.Kind == providers.EventKindMaster
 }
 
 // writeResult is what one provider write answered.
