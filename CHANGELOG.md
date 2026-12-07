@@ -1,3 +1,10 @@
+# [1.37.0](https://github.com/ivancarlosti/sync/compare/v1.36.4...v1.37.0) (2026-12-07)
+
+
+### Features
+
+* **calendar:** add a mirror option that prunes the destination ([b26a3bc](https://github.com/ivancarlosti/sync/commit/b26a3bcf5758fbc0c6776830f9fae4242ad677b1))
+
 ## [1.36.4](https://github.com/ivancarlosti/sync/compare/v1.36.3...v1.36.4) (2026-12-07)
 
 
