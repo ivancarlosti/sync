@@ -1150,9 +1150,17 @@ func (e *calendarEngine) applyException(ctx context.Context, pending seriesExcep
 	uid, in := pending.uid, pending.in
 	masterUID, _ := splitExceptionKey(uid)
 	source := in.Source
-	if source == nil || source.OriginalStart.IsZero() {
+	if source == nil {
+		// The source stopped listing the override that named this occurrence. That
+		// is not a skip: the copy has to follow the rule the series gives it now.
+		e.pruneException(ctx, uid, in, masterUID)
+		return
+	}
+	if source.OriginalStart.IsZero() {
+		// A source occurrence that does not publish the start it replaced cannot be
+		// targeted on the other side, so there is nothing to write.
 		e.run.EventsSkipped++
-		e.record(uid, in.summary(), in.start(), actionSkip, "the source no longer lists the occurrence")
+		e.record(uid, in.summary(), in.start(), actionSkip, "the source lists the occurrence without the start it replaced")
 		return
 	}
 	if e.dryRun {
@@ -1193,6 +1201,139 @@ func (e *calendarEngine) applyException(ctx context.Context, pending seriesExcep
 		e.run.EventsSkipped++
 		e.record(uid, in.summary(), in.start(), actionSkip, "an occurrence of a series is only copied towards the destination")
 	}
+}
+
+// pruneException handles an occurrence the source no longer lists.
+//
+// An occurrence is only listed separately while it is an exception (a RECURRENCE-ID
+// event). The moment the source drops that override the occurrence is still part of
+// the series — it simply follows the rule again — so the destination copy is
+// written back to the instant the series gives it instead of being reported as a
+// skip forever. A copy that cannot be restored (the series is gone, or the
+// destination dropped the occurrence) is deleted when the job prunes, and the row
+// is forgotten when there is nothing left to act on.
+func (e *calendarEngine) pruneException(ctx context.Context, uid string, in planInput, masterUID string) {
+	rule := occurrenceRuleStart(uid, in)
+	// The occurrence is anchored to the rule instant now, so that is what says
+	// whether it belongs to the window; the recorded start is the one the moved
+	// copy had and may already be outside it.
+	sourceInWindow := in.SourceInWindow
+	if !rule.IsZero() {
+		sourceInWindow = withinWindow(rule, e.window)
+	}
+	if !sourceInWindow || !in.DestInWindow {
+		// A side that is out of the window was not deleted: it was not listed.
+		e.remember(uid, in, nil, "", actionUnchanged)
+		return
+	}
+	if in.Destination == nil {
+		// The destination does not hold the occurrence any more (a provider keeps a
+		// cancellation as an exception the listing drops), so there is nothing to
+		// restore or delete: the row is forgotten instead of being reported on
+		// every run.
+		if in.Link == nil {
+			e.record(uid, in.summary(), in.start(), actionSkip, "the occurrence is on neither side")
+			return
+		}
+		if e.dryRun {
+			e.simulate(uid, in, planDecision{Action: actionForgetLink, Evidence: "the destination no longer holds the occurrence"})
+			return
+		}
+		e.forget(uid)
+		return
+	}
+	if !e.job.DeleteMissing && !e.mirrorDestination() {
+		e.remember(uid, in, nil, "", actionUnchanged)
+		return
+	}
+	if in.Link != nil && in.Link.DestFingerprint != "" && in.DestFingerprint != in.Link.DestFingerprint {
+		e.run.Conflicts++
+		e.record(uid, in.summary(), in.start(), actionConflict, "the source no longer lists the occurrence after the destination copy was edited")
+		return
+	}
+	masterID := e.destinationSeriesID(masterUID)
+	master, hasMaster := e.source.events[masterUID]
+	if masterID != "" && !rule.IsZero() && hasMaster && !master.Cancelled {
+		// The series is still there on both sides: put the occurrence back where the
+		// rule wants it. A copy that already sits there (and matches what this job
+		// wrote) is left alone, which is what keeps a run from rewriting it.
+		if in.Destination.Start.Equal(rule) && in.Link != nil && in.Link.DestFingerprint == in.DestFingerprint {
+			e.remember(uid, in, nil, "", actionUnchanged)
+			return
+		}
+		decision := planDecision{Action: actionUpdateDest, Evidence: "the source no longer lists the occurrence; it is restored at the time the series gives it"}
+		if e.dryRun {
+			e.simulate(uid, in, decision)
+			return
+		}
+		e.restoreException(ctx, uid, in, masterID, rule, master, decision)
+		return
+	}
+	decision := planDecision{Action: actionDeleteDest, Evidence: "the source no longer lists the occurrence; the policy removes the destination copy"}
+	if e.dryRun {
+		e.simulate(uid, in, decision)
+		return
+	}
+	e.remove(ctx, uid, in, e.target, in.Destination.ID, decision)
+}
+
+// occurrenceRuleStart answers the instant the rule of a series gave an occurrence,
+// which is what the compound pairing key records. A timed occurrence keeps its start
+// in RFC 3339; an all-day one is named by a calendar date, so the copy the
+// destination lists is what answers it. An empty answer means the occurrence cannot
+// be placed, and only a removal is left.
+func occurrenceRuleStart(uid string, in planInput) time.Time {
+	if _, suffix, ok := strings.Cut(uid, seriesKeySeparator); ok {
+		if moment, err := time.Parse(time.RFC3339, suffix); err == nil {
+			return moment
+		}
+	}
+	if in.Destination != nil && !in.Destination.OriginalStart.IsZero() {
+		return in.Destination.OriginalStart
+	}
+	return time.Time{}
+}
+
+// occurrenceEnd answers the end of an occurrence that starts at rule, keeping the
+// duration of the event it is built from.
+func occurrenceEnd(rule time.Time, from providers.CalendarEvent) time.Time {
+	if from.End.After(from.Start) {
+		return rule.Add(from.End.Sub(from.Start))
+	}
+	if from.AllDay {
+		return rule.AddDate(0, 0, 1)
+	}
+	return rule.Add(time.Hour)
+}
+
+// restoreException writes an occurrence back to the instant the rule of its series
+// gives it. The content is the one the source master carries: the override the
+// source stopped publishing is the only thing that made the occurrence different.
+func (e *calendarEngine) restoreException(ctx context.Context, uid string, in planInput, masterID string, rule time.Time, master providers.CalendarEvent, decision planDecision) {
+	input := providers.EventInputFrom(master)
+	input.UID = destinationUID(uid)
+	input.SeriesID = masterID
+	input.OriginalStart = rule
+	input.Start = rule
+	input.End = occurrenceEnd(rule, master)
+	// An occurrence carries no rule of its own, and it is not a cancellation.
+	input.Recurrence = nil
+	input.Cancelled = false
+	input = e.options().applyTo(input)
+	written, err := e.write(ctx, e.target, input, "")
+	if err != nil {
+		e.failed(uid, in, decision, err)
+		return
+	}
+	e.run.EventsUpdated++
+	e.remember(uid, in, &written, "destination", actionUpdateDest)
+	// The row is anchored to the rule instant from now on: the start the moved copy
+	// had is exactly what the source stopped publishing.
+	if row, ok := e.pending[uid]; ok {
+		row.SourceStart = rule.UTC()
+		e.pending[uid] = row
+	}
+	e.record(uid, in.summary(), writtenStart(written, rule), actionUpdateDest, decision.Evidence)
 }
 
 // writeException writes one occurrence through the master the destination holds.

@@ -155,6 +155,7 @@ stored in `calendar_run_items.action`.
 | recurring series master | `create_destination` / `update_destination` | `the event is not in the destination calendar yet` / `the source changed since the last run` |
 | series master whose rule cannot be read or represented | `skip` | `the source published no readable rule for the series`, or the conversion refusal (`BYSETPOS has no Graph pattern`, …) |
 | occurrence of a series the source moved, edited or cancelled | `create_destination`, `update_destination` or `cancel_destination` | `the occurrence belongs to a copied series` |
+| an occurrence the source stops listing (the override went away) | `update_destination` (restored at the rule instant), `delete_destination` (nothing to restore) or `unchanged` | `the source no longer lists the occurrence; it is restored at the time the series gives it` / `… the policy removes the destination copy` |
 | a series master the source cancelled | `skip` | `the source cancelled the series` |
 | cancelled event that is not an occurrence of a series | `skip` | `the source marks the event as cancelled` |
 
@@ -212,6 +213,25 @@ mirror of the source window.
   the pairing — anything else in it (a personal event, an invitation, another
   job's output) is removed too. Use **Preview** (`GET /api/calendars/:id/preview`)
   to see the planned `delete_destination` items before the first run.
+
+### An occurrence the source stops listing
+
+An occurrence is only listed separately while it is an exception
+(`RECURRENCE-ID`). When the source drops that override the occurrence is still part
+of the series — it follows the rule again — so the engine writes the destination copy
+back to the instant the compound key records (`update_destination`, *the source no
+longer lists the occurrence; it is restored at the time the series gives it*) instead
+of reporting a skip on every run. The content is the master's: the override the
+source stopped publishing is the only thing that made the occurrence different.
+
+* a copy already at the rule instant that matches what the job wrote is left alone,
+  so a run over a restored occurrence writes nothing;
+* when the series is gone from a side, or the destination no longer holds the
+  occurrence (a provider keeps a cancellation as an exception the listing drops),
+  nothing can be restored: `delete_missing` / `mirror_destination` remove the copy,
+  and a pairing with nothing left on either side is forgotten;
+* an edited copy is reported as a `conflict`, and an occurrence whose rule instant
+  left the window is left alone.
 
 ### Destination copy options
 
@@ -450,6 +470,11 @@ Payload fields, validation and error codes: [api.md](api.md) §7.
   provider replaced the event with a new id is not recognised: a one-way job
   reports it as destination-only and leaves it alone, unless `mirror_destination`
   is on, which prunes it like any other event the source does not list.
+* **An occurrence is restored, not re-created.** When the source stops publishing an
+  override, the copy goes back to the rule instant with the *master's* content, so a
+  title or a note somebody put on that one occurrence is lost (the source no longer
+  publishes it). A provider cannot un-cancel an occurrence either, so a copy that
+  already disappeared can only be deleted, never brought back.
 * **Recurring series are copied, with limits.** The master, its rule and the
   occurrences the source moved or cancelled travel; the occurrences a rule already
   produces are not expanded into single events. A rule Microsoft cannot represent
