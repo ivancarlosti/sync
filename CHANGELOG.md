@@ -1,3 +1,10 @@
+## [1.37.3](https://github.com/ivancarlosti/sync/compare/v1.37.2...v1.37.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ical:** write a date list as the instant it names ([57a3681](https://github.com/ivancarlosti/sync/commit/57a368189e65e29fe16316c72814d44ae88fb381))
+
 ## [1.37.2](https://github.com/ivancarlosti/sync/compare/v1.37.1...v1.37.2) (2026-12-07)
 
 
