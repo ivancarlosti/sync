@@ -370,6 +370,8 @@
     "enabledHint": "Un emparejamiento deshabilitado conserva su configuración y su historial, pero nunca se ejecuta.",
     "deleteMissing": "Eliminar eventos ausentes",
     "deleteMissingHint": "Borra en el destino los eventos que desaparecieron del origen desde la última ejecución.",
+    "mirrorDestination": "Reflejar el destino",
+    "mirrorDestinationHint": "Borra del destino todos los eventos que el origen no incluye, incluso las copias que Sync ya no rastrea. El calendario de destino se convierte en un espejo del origen, así que dedícalo a este emparejamiento.",
     "copyTitle": "Copias escritas en el destino",
     "copyHint": "Estos ajustes solo dan forma a la copia en el destino; el calendario de origen nunca cambia.",
     "titlePrefix": "Prefijo del título",

@@ -341,6 +341,83 @@ func TestDecideAdoptsADestinationOnlyEventWhenBidirectional(t *testing.T) {
 	}
 }
 
+// A one-way job that mirrors the destination removes an event the source does not
+// list even when no link recorded it: that is the only way to clean up a copy a
+// previous run orphaned (or anything else left in a calendar dedicated to the
+// mirror).
+func TestDecideMirrorsAnUntrackedDestinationEvent(t *testing.T) {
+	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+
+	decision := decide(planInput{
+		Destination:       planEvent("[PepsiCo] Busy", start, start),
+		DestFingerprint:   "dst",
+		MirrorDestination: true,
+	})
+	if decision.Action != actionDeleteDest {
+		t.Fatalf("action = %s, want %s", decision.Action, actionDeleteDest)
+	}
+
+	// Without the option the event is a stranger the engine leaves alone.
+	off := decide(planInput{Destination: planEvent("[PepsiCo] Busy", start, start), DestFingerprint: "dst"})
+	if off.Action != actionSkip {
+		t.Fatalf("action = %s, want %s", off.Action, actionSkip)
+	}
+}
+
+// The mirror also removes a tracked copy whose source event vanished, so it cannot
+// contradict delete_missing when that switch is off.
+func TestDecideMirrorsASourceDeletionWithoutDeleteMissing(t *testing.T) {
+	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	link := planLink("same", "same")
+	link.SourceStart = start
+
+	decision := decide(planInput{
+		Link:              link,
+		Destination:       planEvent("Busy", start, start),
+		DestFingerprint:   "same",
+		SourceInWindow:    true,
+		MirrorDestination: true,
+	})
+	if decision.Action != actionDeleteDest {
+		t.Fatalf("action = %s, want %s", decision.Action, actionDeleteDest)
+	}
+}
+
+// Mirroring does not override the safety rule: a copy somebody edited is
+// reported, not deleted.
+func TestDecideKeepsAnEditedCopyWhenMirroring(t *testing.T) {
+	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	link := planLink("same", "before")
+	link.SourceStart = start
+
+	decision := decide(planInput{
+		Link:              link,
+		Destination:       planEvent("Busy (edited)", start, start),
+		DestFingerprint:   "after",
+		SourceInWindow:    true,
+		MirrorDestination: true,
+	})
+	if decision.Action != actionConflict {
+		t.Fatalf("action = %s, want %s", decision.Action, actionConflict)
+	}
+}
+
+// A job that writes back copies the event into the source instead: the mirror is a
+// one-way statement, and the engine only sets it for a job that cannot write back.
+func TestDecideIgnoresMirrorOnAJobThatWritesBack(t *testing.T) {
+	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+
+	decision := decide(planInput{
+		Destination:       planEvent("Local", start, start),
+		DestFingerprint:   "dst",
+		Backward:          true,
+		MirrorDestination: true,
+	})
+	if decision.Action != actionCreateSource {
+		t.Fatalf("action = %s, want %s", decision.Action, actionCreateSource)
+	}
+}
+
 func TestCalendarActionReportsWhetherItMutates(t *testing.T) {
 	for _, action := range []calendarAction{actionCreateDest, actionUpdateDest, actionDeleteDest, actionCreateSource, actionUpdateSource, actionDeleteSource} {
 		if !action.mutating() {

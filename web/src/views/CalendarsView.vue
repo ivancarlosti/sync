@@ -348,6 +348,9 @@ onMounted(load);
                   <Badge v-if="job.delete_missing" tone="secondary">
                     {{ t('calendars.deleteMissing') }}
                   </Badge>
+                  <Badge v-if="job.mirror_destination" tone="secondary">
+                    {{ t('calendars.mirrorDestination') }}
+                  </Badge>
                 </div>
               </td>
               <td class="px-4 py-3">

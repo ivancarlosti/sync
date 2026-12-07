@@ -395,6 +395,43 @@ func TestCalendarFreeBusyMapAndSeriesOptions(t *testing.T) {
 	requireStatus(t, response, http.StatusBadRequest)
 }
 
+// TestCalendarMirrorDestination pins the one-way-only option: a job that cannot
+// write back may prune its destination of the events the source does not list, and
+// the flag of a bidirectional job is stored off, because that job reaches the same
+// event through `create_source` instead.
+func TestCalendarMirrorDestination(t *testing.T) {
+	server, _, source, target := calendarServer(t)
+
+	oneWay := mutate(calendarBody("Mirror", source, target), "direction", "one_way")
+	oneWay["mirror_destination"] = true
+	recorder := call(t, server, http.MethodPost, "/api/calendars", oneWay)
+	requireStatus(t, recorder, http.StatusCreated)
+	created := decodeJSON[calendarView](t, recorder)
+	if !created.MirrorDestination {
+		t.Fatal("a one-way job did not store mirror_destination")
+	}
+
+	twoWay := calendarBody("Aligned", source, target)
+	twoWay["mirror_destination"] = true
+	recorder = call(t, server, http.MethodPost, "/api/calendars", twoWay)
+	requireStatus(t, recorder, http.StatusCreated)
+	aligned := decodeJSON[calendarView](t, recorder)
+	if aligned.MirrorDestination {
+		t.Fatal("a bidirectional job stored mirror_destination")
+	}
+
+	// An .ics source is one way by nature, so the option survives there too.
+	feed := mutate(calendarBody("Feed", source, target), "source_kind", "ics")
+	feed["source_url"] = "https://example.com/feed.ics"
+	feed["mirror_destination"] = true
+	recorder = call(t, server, http.MethodPost, "/api/calendars", feed)
+	requireStatus(t, recorder, http.StatusCreated)
+	subscribed := decodeJSON[calendarView](t, recorder)
+	if subscribed.Direction != string(models.CalendarDirectionOneWay) || !subscribed.MirrorDestination {
+		t.Fatalf("subscription direction = %q, mirror = %v", subscribed.Direction, subscribed.MirrorDestination)
+	}
+}
+
 func mutate(body map[string]any, key string, value any) map[string]any {
 	copyOf := make(map[string]any, len(body))
 	for k, v := range body {

@@ -109,6 +109,12 @@ const { busy: checking, run: check } = useAction();
 /** isFeed reports whether the draft reads an .ics subscription. */
 const isFeed = computed(() => draft.source_kind === 'ics');
 
+/**
+ * isOneWay reports whether the draft never writes back to the source, which is
+ * what makes the destination a mirror the job may prune.
+ */
+const isOneWay = computed(() => isFeed.value || draft.direction === 'one_way');
+
 const tabs = computed<TabItem[]>(() => [
   { value: 'details', label: t('calendars.steps.details'), icon: Info },
   { value: 'source', label: t('calendars.steps.source'), icon: CalendarArrowDown },
@@ -638,6 +644,14 @@ const conflictPolicy = computed({
   },
 });
 
+// The mirror only exists for a job that cannot write back, so the flag is cleared
+// as soon as the pairing is switched to both ways (the switch disappears with it).
+watch(isOneWay, (oneWay) => {
+  if (!oneWay) {
+    draft.mirror_destination = false;
+  }
+});
+
 // A message about a field goes away as soon as the operator fixes that field.
 watch(
   () => draft.name,
@@ -1020,6 +1034,22 @@ onMounted(load);
                 v-model="draft.delete_missing"
                 :disabled="saving"
                 :label="t('calendars.deleteMissing')"
+              />
+            </div>
+
+            <div
+              v-if="isOneWay"
+              class="flex items-start justify-between gap-4 rounded-md border border-border p-3"
+            >
+              <div class="space-y-1">
+                <Label for="calendar-mirror-destination">{{ t('calendars.mirrorDestination') }}</Label>
+                <p class="text-xs text-muted-foreground">{{ t('calendars.mirrorDestinationHint') }}</p>
+              </div>
+              <Switch
+                id="calendar-mirror-destination"
+                v-model="draft.mirror_destination"
+                :disabled="saving"
+                :label="t('calendars.mirrorDestination')"
               />
             </div>
 

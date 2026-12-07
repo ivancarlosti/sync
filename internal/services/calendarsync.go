@@ -1054,9 +1054,10 @@ func (e *calendarEngine) one(ctx context.Context, uid string) {
 	e.run.EventsScanned++
 
 	in := planInput{
-		Backward:      e.direction().Backward() && e.source.writable(),
-		Policy:        e.policy(),
-		DeleteMissing: e.job.DeleteMissing,
+		Backward:          e.direction().Backward() && e.source.writable(),
+		Policy:            e.policy(),
+		DeleteMissing:     e.job.DeleteMissing,
+		MirrorDestination: e.mirrorDestination(),
 	}
 	if row, ok := e.links[uid]; ok {
 		link := row
@@ -1319,6 +1320,14 @@ func (e *calendarEngine) policy() models.ConflictPolicy {
 		return models.ConflictNewestWins
 	}
 	return policy
+}
+
+// mirrorDestination reports whether this run may prune the destination of the
+// events the source does not list. The option only means something for a job that
+// cannot write back: a bidirectional job copies such an event into the source
+// instead, so it never reaches the pruning rule.
+func (e *calendarEngine) mirrorDestination() bool {
+	return e.job.MirrorDestination && !e.direction().Backward()
 }
 
 // writeResult is what one provider write answered.

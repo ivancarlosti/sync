@@ -163,6 +163,7 @@ with no account at all.
 | `direction` | `VARCHAR(32)` | `bidirectional` \| `one_way` (an `.ics` job is always `one_way`) |
 | `conflict_policy` | `VARCHAR(32)` | `newest_wins` \| `source_wins` \| `destination_wins` \| `skip` |
 | `delete_missing` | `BOOLEAN` | propagate a deletion instead of re-creating the event |
+| `mirror_destination` | `BOOLEAN` | a one-way job removes every destination event the source does not list, including the copies no link recorded (forced `false` for a bidirectional job) |
 | `past_days`, `future_days` | `INT` | listing window around *now*, default `30` / `365` |
 | `title_prefix`, `title_suffix` | `VARCHAR(64)` | decoration of the copy written into the destination; empty by default, and the source calendar never sees it |
 | `free_busy_map` | `TEXT` | canonical JSON mapping a source state (`free`, `tentative`, `busy`, `out_of_office`, `cancelled`) onto the state of the destination copy; only the entries that change something are stored, so a job without options keeps `''` |

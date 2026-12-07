@@ -370,6 +370,8 @@
     "enabledHint": "Um pareamento desabilitado mantém as configurações e o histórico, mas nunca executa.",
     "deleteMissing": "Excluir eventos ausentes",
     "deleteMissingHint": "Remove no destino os eventos que desapareceram da origem desde a última execução.",
+    "mirrorDestination": "Espelhar o destino",
+    "mirrorDestinationHint": "Remove do destino todos os eventos que a origem não lista, inclusive as cópias que o Sync não rastreia mais. O calendário de destino vira um espelho da origem, então dedique-o a este pareamento.",
     "copyTitle": "Cópias gravadas no destino",
     "copyHint": "Estes ajustes moldam apenas a cópia no destino; o calendário de origem nunca muda.",
     "titlePrefix": "Prefixo do título",

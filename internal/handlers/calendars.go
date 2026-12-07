@@ -60,11 +60,12 @@ type calendarInput struct {
 	DestinationCalendarID   string `json:"destination_calendar_id"`
 	DestinationCalendarName string `json:"destination_calendar_name"`
 
-	Direction      string `json:"direction"`
-	ConflictPolicy string `json:"conflict_policy"`
-	DeleteMissing  bool   `json:"delete_missing"`
-	PastDays       int    `json:"past_days"`
-	FutureDays     int    `json:"future_days"`
+	Direction         string `json:"direction"`
+	ConflictPolicy    string `json:"conflict_policy"`
+	DeleteMissing     bool   `json:"delete_missing"`
+	MirrorDestination bool   `json:"mirror_destination"`
+	PastDays          int    `json:"past_days"`
+	FutureDays        int    `json:"future_days"`
 
 	TitlePrefix          string `json:"title_prefix"`
 	TitleSuffix          string `json:"title_suffix"`
@@ -172,6 +173,12 @@ func (s *Server) applyCalendarInput(c *gin.Context, input calendarInput, job *mo
 	job.Direction = string(direction)
 	job.ConflictPolicy = string(policy)
 	job.DeleteMissing = input.DeleteMissing
+	// A mirror only means something for a job that cannot write back: a
+	// bidirectional one copies a destination event the source does not hold into
+	// the source, so the pruning rule is never reached. The value is stored off
+	// rather than refused, the way an .ics source forces its direction, so a
+	// payload that flips the direction does not have to clear the field too.
+	job.MirrorDestination = input.MirrorDestination && direction == models.CalendarDirectionOneWay
 	job.PastDays = clampInt(input.PastDays, calendarPastDefault, calendarPastDaysMin, calendarPastDaysMax)
 	job.FutureDays = clampInt(input.FutureDays, calendarFutureDefault, calendarFutureDaysMin, calendarFutureDaysMax)
 	job.TitlePrefix = calendarLabel(input.TitlePrefix, calendarDecorWidth)

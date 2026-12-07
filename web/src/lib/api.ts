@@ -463,6 +463,12 @@ export interface CalendarJob {
   direction: 'bidirectional' | 'one_way';
   conflict_policy: 'newest_wins' | 'source_wins' | 'destination_wins' | 'skip';
   delete_missing: boolean;
+  /**
+   * mirror_destination removes the destination events the source does not list,
+   * including the ones no link recorded. It is a one-way statement, so the API
+   * stores it off for a bidirectional job.
+   */
+  mirror_destination: boolean;
   past_days: number;
   future_days: number;
   interval_minutes: number;
@@ -513,6 +519,7 @@ export interface CalendarPayload {
   direction: string;
   conflict_policy: string;
   delete_missing: boolean;
+  mirror_destination: boolean;
   past_days: number;
   future_days: number;
   interval_minutes: number;

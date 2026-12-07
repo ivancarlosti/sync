@@ -370,6 +370,8 @@
     "enabledHint": "A disabled pairing keeps its settings and its history but never runs.",
     "deleteMissing": "Delete missing events",
     "deleteMissingHint": "Remove destination events that disappeared from the source since the last run.",
+    "mirrorDestination": "Mirror the destination",
+    "mirrorDestinationHint": "Remove every destination event the source does not list, including the copies Sync no longer tracks. The destination calendar becomes a mirror of the source, so keep it dedicated to this pairing.",
     "copyTitle": "Copies written into the destination",
     "copyHint": "These settings shape the destination copy only; the source calendar is never changed.",
     "titlePrefix": "Title prefix",

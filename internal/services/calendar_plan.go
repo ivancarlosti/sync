@@ -68,6 +68,11 @@ type planInput struct {
 	Backward      bool
 	Policy        models.ConflictPolicy
 	DeleteMissing bool
+	// MirrorDestination asks for a destination that holds exactly what the
+	// source lists, so an event the source does not list is removed there even
+	// when no link recorded it. The engine only sets it for a job that cannot
+	// write back.
+	MirrorDestination bool
 }
 
 // planDecision is the action and the evidence for it.
@@ -206,8 +211,16 @@ func decideSourceOnly(in planInput) planDecision {
 // `delete_missing` job may not do is discard an edit made next to the copy: a
 // destination event that changed since the last run is reported as a conflict
 // instead of being deleted.
+//
+// `MirrorDestination` goes one step further and removes an event the source does
+// not list even when no link recorded it. That is the only way to clean up the
+// copies a previous run orphaned, but it also removes what somebody else put in
+// that calendar, which is why it is a separate, one-way-only option.
 func decideDestinationOnly(in planInput) planDecision {
 	if in.Link == nil {
+		if in.MirrorDestination && !in.Backward {
+			return planDecision{Action: actionDeleteDest, Evidence: "the event is not in the source calendar; the job mirrors the destination"}
+		}
 		if !in.Backward {
 			return planDecision{Action: actionSkip, Evidence: "the event exists only in the destination and a one-way job does not write back"}
 		}
@@ -216,7 +229,7 @@ func decideDestinationOnly(in planInput) planDecision {
 	if !in.SourceInWindow {
 		return planDecision{Action: actionUnchanged, Evidence: "the source copy starts outside the listing window"}
 	}
-	if in.DeleteMissing {
+	if in.DeleteMissing || in.MirrorDestination {
 		if in.Link.DestFingerprint != "" && in.DestFingerprint != in.Link.DestFingerprint {
 			return planDecision{Action: actionConflict, Evidence: "the source copy was deleted after the destination copy was edited"}
 		}

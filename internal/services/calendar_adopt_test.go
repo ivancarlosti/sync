@@ -142,6 +142,66 @@ func TestAFeedCopyIsNotAdoptedByAnAmbiguousID(t *testing.T) {
 	}
 }
 
+// TestAOneWayMirrorRemovesAnUntrackedDestinationEvent is the reported case end to
+// end: a job into the destination only, mirror on, and a copy no link recorded. The
+// run deletes it instead of reporting it as a skip.
+func TestAOneWayMirrorRemovesAnUntrackedDestinationEvent(t *testing.T) {
+	start := time.Now().UTC().Add(48 * time.Hour)
+	orphan := providers.CalendarEvent{
+		ID:       "evt-orphan",
+		UID:      "c0ffee@sync.local",
+		Summary:  "[PepsiCo] Busy",
+		Start:    start,
+		End:      start.Add(time.Hour),
+		FreeBusy: providers.FreeBusyBusy,
+	}
+	job := &models.CalendarJob{
+		ID:                4,
+		Direction:         string(models.CalendarDirectionOneWay),
+		DeleteMissing:     true,
+		MirrorDestination: true,
+	}
+	engine, writer := newSeriesEngine(job, nil, []providers.CalendarEvent{orphan})
+
+	engine.reconcileEvents(context.Background())
+
+	if engine.run.Errors != 0 {
+		t.Fatalf("errors = %d (%s), want 0", engine.run.Errors, engine.run.Message)
+	}
+	if len(writer.deleted) != 1 || writer.deleted[0] != orphan.ID {
+		t.Fatalf("deleted = %v, want %q", writer.deleted, orphan.ID)
+	}
+	if engine.run.EventsDeleted != 1 || engine.run.EventsSkipped != 0 {
+		t.Fatalf("deleted = %d, skipped = %d, want 1 and 0", engine.run.EventsDeleted, engine.run.EventsSkipped)
+	}
+}
+
+// TestAOneWayJobWithoutTheMirrorKeepsAnUntrackedDestinationEvent pins the default:
+// nothing the engine cannot account for is deleted unless the operator asked for a
+// mirror.
+func TestAOneWayJobWithoutTheMirrorKeepsAnUntrackedDestinationEvent(t *testing.T) {
+	start := time.Now().UTC().Add(48 * time.Hour)
+	orphan := providers.CalendarEvent{
+		ID: "evt-orphan", UID: "c0ffee@sync.local", Summary: "[PepsiCo] Busy",
+		Start: start, End: start.Add(time.Hour), FreeBusy: providers.FreeBusyBusy,
+	}
+	job := &models.CalendarJob{
+		ID:            5,
+		Direction:     string(models.CalendarDirectionOneWay),
+		DeleteMissing: true,
+	}
+	engine, writer := newSeriesEngine(job, nil, []providers.CalendarEvent{orphan})
+
+	engine.reconcileEvents(context.Background())
+
+	if len(writer.deleted) != 0 {
+		t.Fatalf("deleted = %v, want nothing", writer.deleted)
+	}
+	if len(engine.items) != 1 || engine.items[0].Action != string(actionSkip) {
+		t.Fatalf("items = %+v, want the one skip", engine.items)
+	}
+}
+
 // listedKeys names the pairing keys of a side, for failure messages.
 func listedKeys(side *calendarSide) []string {
 	keys := make([]string, 0, len(side.events))

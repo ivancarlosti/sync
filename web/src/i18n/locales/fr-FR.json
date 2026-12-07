@@ -370,6 +370,8 @@
     "enabledHint": "Une association désactivée garde ses réglages et son historique mais ne s'exécute jamais.",
     "deleteMissing": "Supprimer les événements absents",
     "deleteMissingHint": "Supprime dans la destination les événements disparus de la source depuis la dernière exécution.",
+    "mirrorDestination": "Miroir de la destination",
+    "mirrorDestinationHint": "Supprime dans la destination tous les événements absents de la source, y compris les copies que Sync ne suit plus. Le calendrier de destination devient un miroir de la source : réservez-le à cet appariement.",
     "copyTitle": "Copies écrites dans la destination",
     "copyHint": "Ces réglages ne façonnent que la copie dans la destination ; le calendrier source n'est jamais modifié.",
     "titlePrefix": "Préfixe du titre",

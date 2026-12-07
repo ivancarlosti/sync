@@ -15,6 +15,7 @@ type seriesProvider struct {
 	providers.CalendarProvider
 	created []providers.CalendarEventInput
 	updated []string
+	deleted []string
 }
 
 func (p *seriesProvider) CreateCalendarEvent(_ context.Context, _ providers.Credentials, _ *providers.Tokens, _ string, input providers.CalendarEventInput) (*providers.CalendarEvent, error) {
@@ -44,6 +45,11 @@ func (p *seriesProvider) UpdateCalendarEvent(_ context.Context, _ providers.Cred
 		End:      input.End,
 		FreeBusy: input.FreeBusy,
 	}, nil
+}
+
+func (p *seriesProvider) DeleteCalendarEvent(_ context.Context, _ providers.Credentials, _ *providers.Tokens, _, eventID string) error {
+	p.deleted = append(p.deleted, eventID)
+	return nil
 }
 
 // newSeriesEngine builds an engine with both sides resolved and no store access on

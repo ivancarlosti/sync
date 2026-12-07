@@ -148,7 +148,7 @@ stored in `calendar_run_items.action`.
 | both sides list it, no link recorded | `unchanged`, link recorded | `both sides already hold this event` |
 | source only, unknown event | `create_destination` | `the event is not in the destination calendar yet` |
 | source only, destination copy deleted | `create_destination` or `delete_source` | `the destination copy was deleted; recreating it`, or (one-way) `… a one-way job restores it` / `… the policy removes the source too` |
-| destination only, unknown event | `create_source` or `skip` | `the event is not in the source calendar yet` / `… a one-way job does not write back` |
+| destination only, unknown event | `create_source`, `skip` or `delete_destination` | `the event is not in the source calendar yet` / `… a one-way job does not write back` / `the event is not in the source calendar; the job mirrors the destination` |
 | destination only, source copy deleted | `create_source`, `delete_destination`, `conflict` or `unchanged` | `the source copy was deleted; recreating it` / `… the policy removes the destination too` / `the source copy was deleted after the destination copy was edited` |
 | a side stops listing an event whose recorded start is outside the window | `unchanged` | `the destination copy starts outside the listing window` |
 | gone from both sides | `forget_link` | `the event is gone from both sides` |
@@ -191,6 +191,27 @@ their own calendar is not thrown away.
   over the deletion: a copy somebody changed in the destination is reported as a
   `conflict` instead of being deleted, and a source event that moved since the
   last run is restored instead of being removed.
+
+### Mirroring the destination
+
+`delete_missing` only ever applies to a pairing the engine remembers: a copy whose
+`calendar_event_links` row is gone (the job was deleted and created again, or a
+previous version orphaned it) can never be matched, so it is reported as
+`destination only` and left alone. `mirror_destination` closes that gap: a
+**one-way** job with it on removes every destination event the source does not
+list, tracked or not, which is what turns the destination calendar into an exact
+mirror of the source window.
+
+* it is a one-way statement — the API stores it off for a `bidirectional` job,
+  which copies such an event into the source instead (`create_source`);
+* it implies the `delete_missing` pruning of a tracked copy whose source event
+  vanished, so the two switches cannot disagree;
+* the safety rules still win: a destination copy edited since the last run is a
+  `conflict`, and an event that only left the listing window is not a deletion;
+* the option is destructive by design. The destination calendar must belong to
+  the pairing — anything else in it (a personal event, an invitation, another
+  job's output) is removed too. Use **Preview** (`GET /api/calendars/:id/preview`)
+  to see the planned `delete_destination` items before the first run.
 
 ### Destination copy options
 
@@ -427,7 +448,8 @@ Payload fields, validation and error codes: [api.md](api.md) §7.
   either by its UID or by the event id its `calendar_event_links` row recorded
   (§3). A copy whose row is gone (the job was deleted and created again) or whose
   provider replaced the event with a new id is not recognised: a one-way job
-  reports it as destination-only and leaves it alone.
+  reports it as destination-only and leaves it alone, unless `mirror_destination`
+  is on, which prunes it like any other event the source does not list.
 * **Recurring series are copied, with limits.** The master, its rule and the
   occurrences the source moved or cancelled travel; the occurrences a rule already
   produces are not expanded into single events. A rule Microsoft cannot represent

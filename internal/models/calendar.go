@@ -157,6 +157,12 @@ type CalendarJob struct {
 	// DeleteMissing propagates a deletion from one side to the other instead of
 	// recreating the event that disappeared.
 	DeleteMissing bool `gorm:"default:false" json:"delete_missing"`
+	// MirrorDestination removes the destination events the source does not list,
+	// including the ones no link recorded: a copy whose calendar_event_links row
+	// was lost, and anything else somebody put in that calendar. It is a one-way
+	// statement — a job that writes back keeps the delete_missing rules — and it
+	// is forced off by the API for a bidirectional job.
+	MirrorDestination bool `gorm:"default:false" json:"mirror_destination"`
 	// PastDays and FutureDays bound the listing window around "now".
 	PastDays   int `gorm:"default:30" json:"past_days"`
 	FutureDays int `gorm:"default:365" json:"future_days"`

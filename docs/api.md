@@ -240,7 +240,7 @@ it is mirrored once, and from then on the deletion propagates.
 source_account_id, source_calendar_id, source_calendar_name, source_url,
 source_username, source_etag, source_last_modified, source_fetched_at,
 destination_account_id, destination_calendar_id, destination_calendar_name,
-direction, conflict_policy, delete_missing, past_days, future_days,
+direction, conflict_policy, delete_missing, mirror_destination, past_days, future_days,
 title_prefix, title_suffix, free_busy_map, series_exceptions,
 transparency_override, interval_minutes, enabled, last_run_at, next_run_at,
 last_status, last_error, created_at, updated_at`) plus `running: boolean`. The
@@ -278,6 +278,7 @@ Create/update payload (an account → account job):
   "direction": "bidirectional",
   "conflict_policy": "newest_wins",
   "delete_missing": false,
+  "mirror_destination": false,
   "past_days": 30,
   "future_days": 365,
   "title_prefix": "[Work]",
@@ -297,6 +298,16 @@ state nobody knows is a **400 validation** instead of a value no provider can
 write; `series_exceptions` is `copy` (default) or `skip`, anything else is a
 **400** as well. `transparency_override` is deprecated and only expands when no
 map is sent.
+
+`delete_missing` propagates the deletion of a copy the engine recorded;
+`mirror_destination` goes one step further: a **one-way** job with it on also
+removes the destination events no link recorded (a copy an earlier version
+orphaned, an event somebody else put in the calendar), so the destination ends up
+holding exactly what the source window holds. It is a one-way statement — the
+server stores it `false` on a `bidirectional` job, which copies such an event into
+the source instead — and it is destructive, so the destination calendar must
+belong to the pairing; `GET /api/calendars/:id/preview` lists the planned
+`delete_destination` items before the first run.
 
 An `.ics` subscription sends `source_kind: "ics"` and the feed columns instead
 of an account:

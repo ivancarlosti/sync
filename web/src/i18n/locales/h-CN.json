@@ -370,6 +370,8 @@
     "enabledHint": "停用的配对保留设置和历史，但永不运行。",
     "deleteMissing": "删除缺失事件",
     "deleteMissingHint": "从目标删除上次运行后已从源消失的事件。",
+    "mirrorDestination": "镜像目标日历",
+    "mirrorDestinationHint": "从目标日历删除源日历未列出的所有事件，包括 Sync 不再跟踪的副本。目标日历将成为源日历的镜像，请将其专用于此配对。",
     "copyTitle": "写入目标的副本",
     "copyHint": "这些设置只影响目标副本，源日历从不改变。",
     "titlePrefix": "标题前缀",
