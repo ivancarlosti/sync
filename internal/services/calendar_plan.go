@@ -175,6 +175,13 @@ func describeAge(newer, older time.Time) string {
 // decideSourceOnly handles an event the source lists and the destination does
 // not. The link's recorded start decides whether the destination lost the event
 // or whether it merely sits outside the listing window.
+//
+// A copy the destination no longer holds is restored there, which is what keeps
+// a one-way job a mirror. Removing the source instead is only possible for a job
+// that writes to the source at all (a bidirectional job over an account-backed
+// calendar, never an .ics subscription), and only while the source still holds
+// what the last run recorded: deleting an event the operator just edited because
+// its destination copy disappeared would throw the edit away.
 func decideSourceOnly(in planInput) planDecision {
 	if in.Link == nil {
 		return planDecision{Action: actionCreateDest, Evidence: "the event is not in the destination calendar yet"}
@@ -182,15 +189,23 @@ func decideSourceOnly(in planInput) planDecision {
 	if !in.DestInWindow {
 		return planDecision{Action: actionUnchanged, Evidence: "the destination copy starts outside the listing window"}
 	}
-	if in.DeleteMissing {
+	if in.DeleteMissing && in.Backward && in.SourceFingerprint == in.Link.SourceFingerprint {
 		return planDecision{Action: actionDeleteSource, Evidence: "the destination copy was deleted; the policy removes the source too"}
+	}
+	if !in.Backward {
+		return planDecision{Action: actionCreateDest, Evidence: "the destination copy was deleted; a one-way job restores it"}
 	}
 	return planDecision{Action: actionCreateDest, Evidence: "the destination copy was deleted; recreating it"}
 }
 
-// decideDestinationOnly handles the mirror case. An .ics subscription and a
-// one-way job have no writable source, so a missing source either recreates the
-// destination's event there (bidirectional) or is reported.
+// decideDestinationOnly handles the mirror case. A missing source either
+// recreates the destination's event there (bidirectional) or is reported.
+//
+// The destination is the side a calendar job always writes to, so a deletion
+// made in the source propagates there whatever the direction is. What a
+// `delete_missing` job may not do is discard an edit made next to the copy: a
+// destination event that changed since the last run is reported as a conflict
+// instead of being deleted.
 func decideDestinationOnly(in planInput) planDecision {
 	if in.Link == nil {
 		if !in.Backward {
@@ -202,8 +217,8 @@ func decideDestinationOnly(in planInput) planDecision {
 		return planDecision{Action: actionUnchanged, Evidence: "the source copy starts outside the listing window"}
 	}
 	if in.DeleteMissing {
-		if !in.Backward {
-			return planDecision{Action: actionUnchanged, Evidence: "the source copy is gone; a one-way job keeps the destination copy"}
+		if in.Link.DestFingerprint != "" && in.DestFingerprint != in.Link.DestFingerprint {
+			return planDecision{Action: actionConflict, Evidence: "the source copy was deleted after the destination copy was edited"}
 		}
 		return planDecision{Action: actionDeleteDest, Evidence: "the source copy was deleted; the policy removes the destination too"}
 	}

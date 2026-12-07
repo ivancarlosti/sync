@@ -97,7 +97,13 @@ cannot silently re-point it at another calendar.
    recorded state (`calendar_event_links`), so an event the engine already knows
    is still considered when one side stops listing it. The pairing key is the
    iCalendar UID (`iCalUID` on Google, `iCalUId` on Graph), falling back to the
-   tracked event id.
+   tracked event id. The UID a side publishes is not always the one the engine
+   wrote — a feed UID with no domain part (an Outlook published calendar) is
+   copied under a derived UID, and Graph mints its own `iCalUId` because it does
+   not accept one on create — so a listed event whose provider id a link recorded
+   is adopted under the key that link is stored with. Without it the copy would
+   read as an event of its own, and its source event as one whose destination
+   copy was deleted.
 5. **Decide and apply.** Every event gets one decision (§4, §5). A write goes to
    one side only, and what the provider answers is what is recorded.
 6. **Persist.** `calendar_event_links` keeps, per UID: both provider event ids,
@@ -141,9 +147,9 @@ stored in `calendar_run_items.action`.
 | both changed differently | the policy decides (§5) | `… the source wins by policy`, `… the source is newer (by 42s)` |
 | both sides list it, no link recorded | `unchanged`, link recorded | `both sides already hold this event` |
 | source only, unknown event | `create_destination` | `the event is not in the destination calendar yet` |
-| source only, destination copy deleted | `create_destination` or `delete_source` | `the destination copy was deleted; recreating it` / `… the policy removes the source too` |
+| source only, destination copy deleted | `create_destination` or `delete_source` | `the destination copy was deleted; recreating it`, or (one-way) `… a one-way job restores it` / `… the policy removes the source too` |
 | destination only, unknown event | `create_source` or `skip` | `the event is not in the source calendar yet` / `… a one-way job does not write back` |
-| destination only, source copy deleted | `create_source`, `delete_destination` or `unchanged` | `the source copy was deleted; recreating it` / `… the policy removes the destination too` |
+| destination only, source copy deleted | `create_source`, `delete_destination`, `conflict` or `unchanged` | `the source copy was deleted; recreating it` / `… the policy removes the destination too` / `the source copy was deleted after the destination copy was edited` |
 | a side stops listing an event whose recorded start is outside the window | `unchanged` | `the destination copy starts outside the listing window` |
 | gone from both sides | `forget_link` | `the event is gone from both sides` |
 | recurring series master | `create_destination` / `update_destination` | `the event is not in the destination calendar yet` / `the source changed since the last run` |
@@ -178,8 +184,13 @@ their own calendar is not thrown away.
 * **off** (default) — the deleted copy is recreated from the side that still has
   it;
 * **on** — the deletion propagates to the other side (`delete_destination` /
-  `delete_source`). A one-way job keeps the destination copy when the source
-  side says the event is gone, because there is no writable source to prune.
+  `delete_source`). A job can only prune a side it writes to, so a **one-way**
+  job prunes the **destination** and nothing else: an event the source still
+  lists but the destination lost is restored there, never deleted on the source
+  (which may not even be writable — an `.ics` feed is read-only). Two edits win
+  over the deletion: a copy somebody changed in the destination is reported as a
+  `conflict` instead of being deleted, and a source event that moved since the
+  last run is restored instead of being removed.
 
 ### Destination copy options
 
@@ -412,6 +423,11 @@ Payload fields, validation and error codes: [api.md](api.md) §7.
 
 ## 10. Limits and known gaps
 
+* **Pairing depends on the recorded ids.** A copy the engine wrote is recognised
+  either by its UID or by the event id its `calendar_event_links` row recorded
+  (§3). A copy whose row is gone (the job was deleted and created again) or whose
+  provider replaced the event with a new id is not recognised: a one-way job
+  reports it as destination-only and leaves it alone.
 * **Recurring series are copied, with limits.** The master, its rule and the
   occurrences the source moved or cancelled travel; the occurrences a rule already
   produces are not expanded into single events. A rule Microsoft cannot represent

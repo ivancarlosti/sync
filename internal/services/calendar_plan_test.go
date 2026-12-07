@@ -199,6 +199,103 @@ func TestDecidePropagatesADestinationDeletion(t *testing.T) {
 	}
 }
 
+// A one-way job has no writable source (and an .ics subscription is read-only by
+// nature), so a destination copy that disappeared is restored there instead of
+// being propagated back. Planning a delete_source for it is what answered
+// "failed: the subscription is read-only" on every run.
+func TestDecideNeverDeletesTheSourceOfAOneWayJob(t *testing.T) {
+	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	link := planLink("same", "same")
+	link.DestinationStart = start
+
+	oneWay := planInput{
+		Link:              link,
+		Source:            planEvent("Busy", start, start),
+		SourceFingerprint: "same",
+		DestInWindow:      true,
+		DeleteMissing:     true,
+	}
+	if got := decide(oneWay).Action; got != actionCreateDest {
+		t.Fatalf("action = %s, want %s (a one-way job must not write to the source)", got, actionCreateDest)
+	}
+}
+
+// Propagating the deletion of a destination copy must not throw away an edit the
+// operator made to the source since the last run: the destination copy is
+// restored instead.
+func TestDecideKeepsASourceEditedAfterItsDestinationCopyWasDeleted(t *testing.T) {
+	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	link := planLink("before", "same")
+	link.DestinationStart = start
+
+	decision := decide(planInput{
+		Link:              link,
+		Source:            planEvent("Standup v2", start, start),
+		SourceFingerprint: "after",
+		DestInWindow:      true,
+		Backward:          true,
+		DeleteMissing:     true,
+	})
+	if decision.Action != actionCreateDest {
+		t.Fatalf("action = %s, want %s", decision.Action, actionCreateDest)
+	}
+}
+
+// The destination is the side a calendar job always writes to, so a job into the
+// destination only still prunes it: an event the source no longer lists is
+// removed there, which is what "delete missing events" promises.
+func TestDecidePrunesTheDestinationOfAOneWayJob(t *testing.T) {
+	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	link := planLink("same", "same")
+	link.SourceStart = start
+
+	decision := decide(planInput{
+		Link:            link,
+		Destination:     planEvent("Busy", start, start),
+		DestFingerprint: "same",
+		SourceInWindow:  true,
+		DeleteMissing:   true,
+	})
+	if decision.Action != actionDeleteDest {
+		t.Fatalf("action = %s, want %s", decision.Action, actionDeleteDest)
+	}
+}
+
+func TestDecideKeepsTheDestinationCopyOfAOneWayJobWithoutDeleteMissing(t *testing.T) {
+	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	link := planLink("same", "same")
+	link.SourceStart = start
+
+	decision := decide(planInput{
+		Link:            link,
+		Destination:     planEvent("Busy", start, start),
+		DestFingerprint: "same",
+		SourceInWindow:  true,
+	})
+	if decision.Action != actionUnchanged {
+		t.Fatalf("action = %s, want %s", decision.Action, actionUnchanged)
+	}
+}
+
+// A copy somebody edited next to the engine is reported, not deleted: the
+// deletion the source made must not discard that edit.
+func TestDecideReportsAConflictWhenTheDeletedSourceHadAnEditedDestination(t *testing.T) {
+	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	link := planLink("same", "before")
+	link.SourceStart = start
+
+	decision := decide(planInput{
+		Link:            link,
+		Destination:     planEvent("Busy (edited)", start, start),
+		DestFingerprint: "after",
+		SourceInWindow:  true,
+		DeleteMissing:   true,
+	})
+	if decision.Action != actionConflict {
+		t.Fatalf("action = %s, want %s", decision.Action, actionConflict)
+	}
+}
+
 func TestDecideDoesNotMistakeAWindowEdgeForADeletion(t *testing.T) {
 	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
 	link := planLink("same", "same")

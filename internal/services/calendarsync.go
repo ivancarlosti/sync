@@ -713,7 +713,69 @@ func (e *calendarEngine) list(ctx context.Context, side *calendarSide) error {
 		return fmt.Errorf("%w: cannot list %s", err, side.label())
 	}
 	side.events = indexEvents(events)
+	e.adoptRecordedCopies(side)
 	return nil
+}
+
+// adoptRecordedCopies re-keys a listing by the state the last run recorded.
+//
+// The pairing key is the iCalendar UID, but the UID a side publishes is not
+// always the one the engine wrote: a feed UID that is not shaped like an
+// iCalendar one (an Outlook published calendar carries no domain part) is copied
+// under a derived UID, and Graph mints its own iCalUId because it does not
+// accept one on create. The link carries both provider ids for exactly that
+// reason, so a listed event whose provider id a link recorded is moved to the key
+// that link is stored under. Without it the copy reads as an event of its own and
+// the source event as one whose destination copy was deleted, which no run can
+// repair.
+//
+// An id several events answer names none of them, so it is not used: an .ics
+// feed publishes its UID as the id of every occurrence of a series.
+func (e *calendarEngine) adoptRecordedCopies(side *calendarSide) {
+	if side == nil || len(side.events) == 0 || len(e.links) == 0 {
+		return
+	}
+	byID := make(map[string]string, len(side.events))
+	ambiguous := make(map[string]struct{})
+	for key, event := range side.events {
+		id := strings.TrimSpace(event.ID)
+		if id == "" {
+			continue
+		}
+		if _, seen := byID[id]; seen {
+			ambiguous[id] = struct{}{}
+			continue
+		}
+		byID[id] = key
+	}
+	for uid, link := range e.links {
+		recorded := link.DestinationEventID
+		if side.role == "source" {
+			recorded = link.SourceEventID
+		}
+		recorded = strings.TrimSpace(recorded)
+		if recorded == "" {
+			continue
+		}
+		if _, dup := ambiguous[recorded]; dup {
+			continue
+		}
+		key, ok := byID[recorded]
+		if !ok || key == uid {
+			continue
+		}
+		if _, taken := side.events[uid]; taken {
+			continue
+		}
+		event, found := side.events[key]
+		if !found {
+			continue
+		}
+		delete(side.events, key)
+		delete(byID, recorded)
+		event.UID = uid
+		side.events[uid] = event
+	}
 }
 
 // listFeed downloads and parses the subscription.
