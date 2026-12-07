@@ -1,3 +1,10 @@
+## [1.37.1](https://github.com/ivancarlosti/sync/compare/v1.37.0...v1.37.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **calendar:** restore an occurrence the source stopped listing ([4c6a8fe](https://github.com/ivancarlosti/sync/commit/4c6a8fe6c4da11f055386afe0ee166381312d50e))
+
 # [1.37.0](https://github.com/ivancarlosti/sync/compare/v1.36.4...v1.37.0) (2026-12-07)
 
 
