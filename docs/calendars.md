@@ -319,7 +319,13 @@ state it sees instead of rewriting the event once for no visible reason.
 A series is copied as a series, not as a single event:
 
 * the **master** is created (or updated) in the destination with its rule
-  (`RRULE`/`EXDATE` from Google or a feed, `patternedRecurrence` from Graph);
+  (`RRULE`/`EXDATE` from Google or a feed, `patternedRecurrence` from Graph). A date
+  list (`RDATE`/`EXDATE`) is rewritten as the **instant** it names: a feed publishes
+  wall-clock times in the zone its `TZID` names (Microsoft writes a Windows label),
+  and a value that carries no offset would be read as UTC, exclude the wrong instant
+  and leave the occurrence the source skipped inside the destination series — the
+  provider keeps generating it from the rule, and no link exists for the engine to
+  prune;
 * the occurrences the source **moved, edited or cancelled** are copied in a second
   phase, once every master of the run exists — a provider cannot target an
   occurrence of a series that is not there yet;
@@ -500,8 +506,11 @@ Payload fields, validation and error codes: [api.md](api.md) §7.
 * **Recurring series are copied, with limits.** The master, its rule and the
   occurrences the source moved or cancelled travel; the occurrences a rule already
   produces are not expanded into single events. A rule Microsoft cannot represent
-  refuses the whole series (§4) and an `EXDATE` is only carried towards Google.
-  `series_exceptions: skip` copies the master alone.
+  refuses the whole series (§4) and an `EXDATE` is only carried towards Google: a
+  Google destination honours the exclusion, while a Microsoft one has no pattern for
+  it, so an excluded occurrence stays there (materialising the exclusions as cancelled
+  occurrences would be a separate change). `series_exceptions: skip` copies the master
+  alone.
 * **Calendar runs do not notify.** The notification events (`sync.success`,
   `sync.run_failed`, …) cover file jobs; a calendar job writes its history to
   `calendar_runs` only.

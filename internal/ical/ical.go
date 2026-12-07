@@ -201,6 +201,12 @@ func buildEvent(props map[string][]property, opts Options) (Event, bool) {
 			original = moment
 		}
 	}
+	// A recurrence value without a zone of its own is read in the zone the event
+	// starts in, which is the only hint a feed that omits the TZID leaves.
+	recurrenceZone := zone
+	if recurrenceZone == "" {
+		recurrenceZone = opts.DefaultTimeZone
+	}
 	event := Event{
 		UID:           uid,
 		Summary:       text(first(props, "SUMMARY").value),
@@ -212,7 +218,7 @@ func buildEvent(props map[string][]property, opts Options) (Event, bool) {
 		TimeZone:      zone,
 		FreeBusy:      freeBusy(props, cancelled),
 		Kind:          kind,
-		Recurrence:    recurrenceLines(props),
+		Recurrence:    recurrenceLines(props, recurrenceZone),
 		OriginalStart: original,
 		Recurring:     kind != EventKindSingle,
 		Cancelled:     cancelled,
@@ -229,7 +235,7 @@ func buildEvent(props map[string][]property, opts Options) (Event, bool) {
 		// it: a weekly series begun months ago is one event resource whose DTSTART
 		// is long past. It is dropped only when its rule cannot reach the window any
 		// more, so a long-running series stays visible to the engine.
-		if kind != EventKindMaster || !reachesWindow(recurrenceLines(props), opts.WindowStart) {
+		if kind != EventKindMaster || !reachesWindow(recurrenceLines(props, recurrenceZone), opts.WindowStart) {
 			return Event{}, false
 		}
 	}
@@ -484,10 +490,16 @@ func freeBusy(props map[string][]property, cancelled bool) providers.FreeBusy {
 	return providers.FreeBusyBusy
 }
 
-// recurrenceLines renders the rule of a master back into content lines. The
-// TZID of an EXDATE is preserved: dropping it would move the skipped instant into
-// the calendar default zone.
-func recurrenceLines(props map[string][]property) []string {
+// recurrenceLines renders the recurrence properties of a master as the lines a
+// destination provider accepts.
+//
+// RDATE and EXDATE are normalised to UTC instants: a feed publishes them as wall-clock
+// times in the zone its TZID names (Microsoft writes a Windows label), and both Google
+// and the engine's own matcher read a value that carries no offset as UTC. Forwarding
+// them untouched therefore moves every exclusion by the zone offset, which leaves the
+// occurrence the source excluded in the destination series — the provider keeps
+// generating it from the rule, and no link exists to prune it.
+func recurrenceLines(props map[string][]property, fallbackZone string) []string {
 	lines := make([]string, 0, 3)
 	for _, name := range []string{"RRULE", "RDATE", "EXDATE"} {
 		for _, prop := range props[name] {
@@ -496,8 +508,12 @@ func recurrenceLines(props map[string][]property) []string {
 				continue
 			}
 			line := name + ":" + value
-			if tzid := strings.TrimSpace(prop.params["TZID"]); tzid != "" {
-				line = name + ";TZID=" + tzid + ":" + value
+			if name != "RRULE" {
+				params, rendered := dateList(prop, value, fallbackZone)
+				if rendered == "" {
+					continue
+				}
+				line = name + params + ":" + rendered
 			}
 			lines = append(lines, line)
 		}
@@ -506,6 +522,39 @@ func recurrenceLines(props map[string][]property) []string {
 		return nil
 	}
 	return lines
+}
+
+// dateList rewrites the comma-separated values of an RDATE or an EXDATE into the form
+// a provider reads: a wall-clock date-time becomes a UTC instant, and an all-day value
+// keeps its date plus the VALUE=DATE parameter a provider needs to read it as one. It
+// answers the parameter suffix and the rendered values; an empty rendering means
+// nothing could be read, so the line is dropped instead of written wrong.
+func dateList(prop property, value, fallbackZone string) (params, rendered string) {
+	moments := make([]string, 0, 4)
+	dates := make([]string, 0, 4)
+	allDay := false
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		candidate := property{value: part, params: prop.params}
+		moment, isDate, _, err := parseMoment(candidate, fallbackZone)
+		if err != nil {
+			continue
+		}
+		allDay = allDay || isDate
+		moments = append(moments, moment.UTC().Format("20060102T150405Z"))
+		dates = append(dates, part)
+	}
+	switch {
+	case len(moments) == 0:
+		return "", ""
+	case allDay:
+		return ";VALUE=DATE", strings.Join(dates, ",")
+	default:
+		return "", strings.Join(moments, ",")
+	}
 }
 
 // resolveZone loads a zone name, answering UTC for an empty or unknown one: a

@@ -383,3 +383,59 @@ func TestFetchRefusesAShapeItMustNotDial(t *testing.T) {
 		}
 	}
 }
+
+// TestParseNormalisesADateListToTheInstantItNames covers what Microsoft publishes: an
+// EXDATE whose values are wall-clock times in a Windows zone. A provider reads a value
+// that carries no offset as UTC, so forwarding it untouched would move every exclusion
+// by the zone offset and leave the occurrence the source excluded inside the
+// destination series — the provider keeps generating it from the rule, and no link
+// exists for the engine to prune.
+func TestParseNormalisesADateListToTheInstantItNames(t *testing.T) {
+	feed := `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:busy@example.com
+SUMMARY:Busy
+DTSTART;TZID=Central Standard Time (Mexico):20261109T074500
+DTEND;TZID=Central Standard Time (Mexico):20261109T080000
+RRULE:FREQ=WEEKLY;UNTIL=20270607T134500Z;INTERVAL=1;BYDAY=MO,TU,TH,FR;WKST=SU
+EXDATE;TZID=Central Standard Time (Mexico):20261126T074500,20261203T074500,
+ 20261207T074500
+END:VEVENT
+BEGIN:VEVENT
+UID:all-day@example.com
+SUMMARY:Holiday
+DTSTART;VALUE=DATE:20261109
+DTEND;VALUE=DATE:20261110
+RRULE:FREQ=WEEKLY;COUNT=4
+EXDATE;VALUE=DATE:20261116
+END:VEVENT
+END:VCALENDAR
+`
+	events, err := Parse([]byte(feed), Options{})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("got %d events, want the timed series and the all-day one", len(events))
+	}
+	if got, want := recurrenceLine(events[0].Recurrence, "EXDATE"), "EXDATE:20261126T134500Z,20261203T134500Z,20261207T134500Z"; got != want {
+		t.Fatalf("exclusion = %q, want %q", got, want)
+	}
+	if got, want := recurrenceLine(events[0].Recurrence, "RRULE"), "RRULE:FREQ=WEEKLY;UNTIL=20270607T134500Z;INTERVAL=1;BYDAY=MO,TU,TH,FR;WKST=SU"; got != want {
+		t.Fatalf("rule = %q, want %q", got, want)
+	}
+	if got, want := recurrenceLine(events[1].Recurrence, "EXDATE"), "EXDATE;VALUE=DATE:20261116"; got != want {
+		t.Fatalf("all-day exclusion = %q, want %q", got, want)
+	}
+}
+
+// recurrenceLine picks one property out of the recurrence lines of a master.
+func recurrenceLine(lines []string, name string) string {
+	for _, line := range lines {
+		if strings.HasPrefix(line, name) {
+			return line
+		}
+	}
+	return ""
+}
