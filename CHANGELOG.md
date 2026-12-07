@@ -1,3 +1,10 @@
+## [1.37.2](https://github.com/ivancarlosti/sync/compare/v1.37.1...v1.37.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **calendar:** match an occurrence to its rule, and keep long series visible ([0aa51ff](https://github.com/ivancarlosti/sync/commit/0aa51ff02ab9d072988653fdc3736edc4bde3be7))
+
 ## [1.37.1](https://github.com/ivancarlosti/sync/compare/v1.37.0...v1.37.1) (2026-12-07)
 
 
