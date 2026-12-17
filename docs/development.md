@@ -4,8 +4,8 @@
 
 | Tool | Version used by this repository |
 |---|---|
-| Go | `go 1.27.3` (`go.mod`); the Dockerfile builds with `golang:1.27.3-alpine` |
-| Node | `^20.19.0 || >=22.12.0` (`web/package.json` → `engines.node`), the floor Vite 8 declares; the Dockerfile builds with `node:22-alpine` |
+| Go | `go 1.27.5` (`go.mod`); the Dockerfile builds with `golang:1.27.5-alpine3.25` |
+| Node | `^20.19.0 || >=22.12.0` (`web/package.json` → `engines.node`), the floor Vite 8 declares; the Dockerfile builds with `node:26-alpine` |
 | npm | ships with Node; `npm ci` in `web/` |
 | Frontend | Vue 3 + Vite 8 + **Tailwind CSS 4**, which is CSS-first: the design tokens live in `@theme` inside `web/src/style.css` and there is no `tailwind.config.js` or `postcss.config.js` |
 | Docker | any recent release with buildx (multi-arch `amd64` + `arm64` are built in CI) |

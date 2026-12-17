@@ -13,7 +13,7 @@
 # -----------------------------------------------------------------------------
 # Stage 1 — frontend (Vue 3 + Vite + TailwindCSS)
 # -----------------------------------------------------------------------------
-FROM node:22-alpine AS frontend
+FROM node:26-alpine AS frontend
 
 WORKDIR /app/web
 
@@ -33,7 +33,7 @@ RUN rm -rf dist && npm run build
 # -----------------------------------------------------------------------------
 # Stage 2 — backend (Go + Gin + GORM)
 # -----------------------------------------------------------------------------
-FROM golang:1.27.3-alpine AS builder
+FROM golang:1.27.5-alpine3.25 AS builder
 
 ARG VERSION=dev
 ARG COMMIT=unknown
@@ -64,7 +64,7 @@ RUN go build -trimpath \
 # -----------------------------------------------------------------------------
 # Stage 3 — runtime
 # -----------------------------------------------------------------------------
-FROM alpine:3.22
+FROM alpine:3.25
 
 # ca-certificates: OAuth/Graph/REST calls over TLS.
 # tzdata: correct local time in logs, cron-like scheduling and token expiry.
