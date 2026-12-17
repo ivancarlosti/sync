@@ -1,3 +1,5 @@
+## [1.37.4](https://github.com/ivancarlosti/sync/compare/v1.37.3...v1.37.4) (2026-12-17)
+
 ## [1.37.3](https://github.com/ivancarlosti/sync/compare/v1.37.2...v1.37.3) (2026-12-07)
 
 
